@@ -124,3 +124,12 @@ def test_un_contrat_suivi_depuis_un_releve_intermediaire_montre_sa_valeur_de_dep
     foyer = next(v for v in contenu["vues"] if v["niveau"] == "foyer")
     # Dernière colonne de la progression : versé et valeurs de départ, plus le gagné, font la valeur.
     assert foyer["verse_et_depart"] + foyer["gain"] == pytest.approx(foyer["valeur"])
+
+
+def test_les_annees_donnent_verse_frais_gagne_et_leurs_cumuls_le_global_somme_les_contrats(donnees):
+    contenu = etat(donnees)
+    foyer = next(v for v in contenu["vues"] if v["niveau"] == "foyer")["annees_cumulees"]
+    contrats = [a for c in contenu["contrats"] for a in c["fiche"]["annees"]]
+    for champ in ("verse", "frais", "intermediaires", "gain"):
+        assert sum(a[champ] for a in foyer) == pytest.approx(sum(a[champ] for a in contrats))
+        assert foyer[-1][f"{champ}_cumule"] == pytest.approx(sum(a[champ] for a in foyer))

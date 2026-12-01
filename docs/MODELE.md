@@ -152,6 +152,18 @@ Frais du relevé (exacts) + Σ sur les fonds de ((V au 31/12 précédent + V au 
 L'année d'ouverture, V au 31/12 précédent vaut 0 (versements supposés en milieu d'année).
 Un fonds acheté et revendu dans la même année n'apparaît à aucun 31/12 : ses frais ne sont pas comptés (sous-estimation).
 
+### 5.3 Part des frais reversée aux intermédiaires (minimum)
+Frais sur versements de l'année (synthèse des mouvements du relevé, déjà dans les frais du relevé) + rétrocessions
+des fonds = Σ ((V au 31/12 précédent + V au 31/12) / 2) × R / 100, R étant le taux « dont rétrocessions » du tableau
+des frais sur les supports (déjà dans B). Ce sont des sommes reversées à l'assureur et au distributeur : le relevé ne
+dit pas leur partage, ni la part des frais de gestion du contrat que l'assureur reverse au conseiller. C'est donc
+un minimum de ce qui rémunère les intermédiaires.
+
+### 5.4 Année en cours, d'après la situation
+Après le dernier relevé annuel, une situation de l'année suivante ajoute une année partielle : frais du relevé =
+« FRAIS ANNEE n » de son historique (§ 2.4) ; frais des fonds et rétrocessions comme § 5.2 et § 5.3, l'encours
+moyen (31/12 précédent, date de la situation) multiplié par la part de l'année écoulée (jour de l'année / 365).
+
 ## 6. Synthèse par foyer, personne et contrat (`metabank tableau`)
 
 ### 6.1 Année d'un ensemble de contrats
@@ -168,6 +180,14 @@ Pour chaque contrat : les chiffres de synthèse de son document le plus récent,
 pas est calculé et dit comme tel (gagné = valeur − versé + rachats, versé = somme des relevés annuels). Contrôle,
 quand les relevés annuels partent de l'ouverture : versé et gagné refaits année par année (§ 2.3) ; seul un écart de
 plus de 1 € est affiché. Puis les années : valeur au 31/12 (ou à la date de la situation), versé, frais, gagné (§ 1).
+
+### 6.6 Année par année, et depuis le début
+Pour chaque contrat (onglet Placements) et pour l'ensemble des contrats de la vue : une ligne par année, avec le
+versé A, les frais F (relevé et fonds, § 5.2, § 5.4) dont la part des intermédiaires (§ 5.3), et le gagné G de
+l'année (§ 1, § 2.4), puis leurs cumuls depuis la première année suivie et la valeur en fin d'année (§ 6.4 pour
+l'ensemble : un contrat sans chiffres une année y garde sa dernière valeur). Le tableau d'un contrat est celui de sa
+propre vue : le tableau d'ensemble en est la somme. Le cumul des années peut différer du versé et du gagné lus sur le dernier document
+(§ 2.3) : l'écart est montré par le contrôle de la fiche du contrat.
 
 ### 6.2 Rentabilité annualisée depuis l'ouverture
 Taux de rendement interne r tel que Σ flux / (1 + r)^t = 0, t en années depuis le premier flux :

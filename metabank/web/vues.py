@@ -23,7 +23,7 @@ from metabank.frais_historique import historiques_frais
 from metabank.historique import historique_patrimoine
 from metabank.rapport import nom_contrat
 from metabank.reperes import SOURCES, reperes_de
-from metabank.synthese import Synthese, synthetiser
+from metabank.synthese import AnneeSynthese, Synthese, synthetiser
 from metabank.web.banque_vues import etat_banque
 from metabank.web.credits_vues import etat_credits
 from metabank.web.epargne import syntheses_epargne
@@ -60,7 +60,7 @@ def etat(dossier, aujourd_hui: date | None = None) -> dict:
             vues.append({**vue, "court": f"{bilan.titulaire} · {bilan.produit}"})
     return {
         "vues": vues,
-        "contrats": [_contrat(b, analyses) for b in bilans],
+        "contrats": [_avec_annees(_contrat(b, analyses), vues) for b in bilans],
         "fonds": _fonds(analyses),
         "points": _points(bilans),
         "erreurs": donnees.erreurs,
@@ -136,6 +136,8 @@ def _vue(ident: str, niveau: str, parent: str | None, s: Synthese, foyer: Synthe
         "verse_et_depart": _nombre(s.valeur - s.gain),
         "verse_sans_historique": _nombre(s.verse_sans_historique),
         "gain_sans_historique": _nombre(s.gain_sans_historique),
+        # Tous les contrats de la vue, année par année (somme des tableaux des contrats). MODELE § 6.6.
+        "annees_cumulees": annees_cumulees(s.annees, {p.annee: p.valeur for p in s.progression}),
         "progression": [
             {
                 "annee": p.annee,
@@ -186,6 +188,12 @@ def _contrat(bilan: BilanContrat, analyses: list[AnalyseFrais]) -> dict:
     }
 
 
+def _avec_annees(contrat: dict, vues: list[dict]) -> dict:
+    """Rendre le contrat dont la fiche porte les années de sa propre vue : mêmes règles que le total. § 6.6."""
+    annees: list[dict] = next((v["annees_cumulees"] for v in vues if v["id"] == f"c:{contrat['cle']}"), [])
+    return {**contrat, "fiche": {**contrat["fiche"], "annees": annees}}
+
+
 def _fiche(bilan: BilanContrat) -> dict:
     """Rendre la synthèse d'un contrat telle que sa fiche CSV la donne, son contrôle et ses années. MODELE § 0, § 2.3.
 
@@ -233,10 +241,28 @@ def _fiche(bilan: BilanContrat) -> dict:
         "date": bilan.date_valeur.isoformat(), "document": bilan.document,
         "fichier": f"metabank-{bilan.date_valeur.year}.csv", "lignes": lignes, "controle": controle,
         "remarques": [a for a in bilan.anomalies if "d'après les mouvements" not in a],
-        "annees": [{"annee": a.annee, "en_cours_au": a.en_cours_au.isoformat() if a.en_cours_au else None,
-                    "valeur": _nombre(a.valeur_fin), "verse": _nombre(a.apports), "frais": _nombre(a.frais),
-                    "gain": _nombre(a.gain)} for a in bilan.annees],
     }  # fmt: skip
+
+
+def annees_cumulees(annees: tuple[AnneeSynthese, ...], valeurs: dict[int, Decimal]) -> list[dict]:
+    """Rendre chaque année avec versé, frais (dont part des intermédiaires) et gagné, et leurs cumuls. MODELE § 6.6.
+
+    Args:
+        valeurs: valeur en fin d'année par année (§ 6.4), en euros.
+    """
+    resultat = []
+    cumuls = dict.fromkeys(("verse", "frais", "intermediaires", "gain"), ZERO)
+    for a in annees:
+        de_l_annee = {"verse": a.verse, "frais": a.frais, "intermediaires": a.frais_versements + a.retrocessions,
+                      "gain": a.gain}  # fmt: skip
+        cumuls = {cle: cumuls[cle] + montant for cle, montant in de_l_annee.items()}
+        resultat.append({
+            "annee": a.annee, "en_cours_au": a.en_cours_au.isoformat() if a.en_cours_au else None,
+            "valeur": _nombre(valeurs.get(a.annee, a.valeur_fin)),
+            **{cle: _nombre(m) for cle, m in de_l_annee.items()},
+            **{f"{cle}_cumule": _nombre(m) for cle, m in cumuls.items()},
+        })  # fmt: skip
+    return resultat
 
 
 def _taux_cible(analyse: AnalyseFrais) -> Decimal | None:

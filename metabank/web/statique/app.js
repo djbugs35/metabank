@@ -270,6 +270,18 @@ function afficherProgression(vue) {
 
 // Une carte par contrat (MODELE § 0, § 2.3) : la synthèse telle que la fiche CSV la donne, le contrôle seulement s'il
 // trouve un écart, les remarques du lecteur, puis les années.
+// Année par année, et depuis le début (MODELE § 6.6) : un tableau par contrat et un pour l'ensemble de la vue.
+function anneesCumuleesHtml(annees) {
+  const libelle = (a) => (a.en_cours_au ? `${a.annee} (au ${a.en_cours_au.slice(8, 10)}/${a.en_cours_au.slice(5, 7)})` : a.annee);
+  return `<div class="defile"><table class="annees-cumulees"><thead>
+    <tr><th rowspan="2">Année</th><th colspan="4" class="n groupe">Dans l'année</th><th colspan="4" class="n groupe">Depuis le début</th>
+      <th rowspan="2" class="n">Valeur fin</th></tr>
+    <tr>${[1, 2].map(() => `<th class="n">Versé</th><th class="n">Frais</th><th class="n">dont intermédiaires</th><th class="n">Gagné</th>`).join("")}</tr>
+    </thead><tbody>${annees.map((a) => `<tr><td>${libelle(a)}</td>${["", "_cumule"].map((s) => `<td class="n">${euros(a[`verse${s}`])}</td>
+      <td class="n">${euros(a[`frais${s}`])}</td><td class="n discret">${euros(a[`intermediaires${s}`])}</td>
+      <td class="n">${eurosSignes(a[`gain${s}`])}</td>`).join("")}<td class="n">${euros(a.valeur)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
 function ficheContratHtml(c) {
   const f = c.fiche;
   const jour = (iso) => new Date(iso).toLocaleDateString("fr-FR");
@@ -287,16 +299,22 @@ function ficheContratHtml(c) {
     : `<p class="ok">Contrôle : les années refont le même versé et le même gagné.</p>`;
   const remarques = f.remarques.length ? `<details><summary>Remarques du lecteur (${f.remarques.length})</summary><ul>${f.remarques
     .map((r) => `<li class="note">${echapper(r)}</li>`).join("")}</ul></details>` : "";
-  const annees = f.annees.length ? `<div class="defile"><table><thead><tr><th>Année</th><th class="n">Valeur fin</th><th class="n">Versé</th>
-    <th class="n">Frais</th><th class="n">Gagné</th></tr></thead><tbody>${f.annees.map((a) => `<tr><td>${a.en_cours_au ? `${a.annee} (au ${jour(a.en_cours_au).slice(0, 5)})` : a.annee}</td>
-    <td class="n">${euros(a.valeur)}</td><td class="n">${euros(a.verse)}</td><td class="n">${euros(a.frais)}</td><td class="n">${eurosSignes(a.gain)}</td></tr>`).join("")}</tbody></table></div>`
+  const annees = f.annees.length ? anneesCumuleesHtml(f.annees)
     : `<p class="note">Pas de relevés annuels : pas de détail par année.</p>`;
   return `<div class="carte fiche-contrat"><h3>${echapper(c.nom)}</h3>
     <p class="note">Au ${jour(f.date)}, d'après ${echapper(f.fichier)} (lu dans ${echapper(f.document)})</p>
     <table class="synthese"><tbody>${lignes}</tbody></table>${controle}${remarques}${annees}</div>`;
 }
 
+function afficherAnneesVue(vue) {
+  const annees = vue.annees_cumulees ?? [];
+  $("bloc-annees-vue").classList.toggle("cache", !annees.length);
+  $("titre-annees-vue").textContent = `${vue.nom} : tous les contrats, année par année`;
+  $("annees-vue").innerHTML = annees.length ? anneesCumuleesHtml(annees) : "";
+}
+
 function afficherFichesContrats(vue) {
+  afficherAnneesVue(vue);
   const titulaire = vue.niveau === "personne" ? vue.nom : null;
   const contrats = etat.contrats.filter((c) => vue.niveau === "foyer" || (titulaire ? c.titulaire === titulaire : `c:${c.cle}` === vue.id));
   $("fiches-contrats").innerHTML = contrats.map(ficheContratHtml).join("");
