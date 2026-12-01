@@ -18,6 +18,15 @@ class AnneeFrais:
     frais_releve: Decimal
     frais_fonds: Decimal
     supports_taux_estime: int
+    # Part des frais reversée aux intermédiaires, au minimum (MODELE § 5.3) : frais sur versements (dans frais_releve)
+    # et rétrocessions estimées des fonds (dans frais_fonds), reversées à l'assureur et au distributeur.
+    frais_versements: Decimal = ZERO
+    retrocessions: Decimal = ZERO
+
+    @property
+    def part_intermediaires(self) -> Decimal:
+        """Rendre frais sur versements + rétrocessions : ce qui part au moins vers l'assureur et le distributeur."""
+        return self.frais_versements + self.retrocessions
 
     @property
     def total(self) -> Decimal:
@@ -53,43 +62,68 @@ class HistoriqueFrais:
 def historiques_frais(releves: list[ReleveRange]) -> list[HistoriqueFrais]:
     """Rendre l'historique des frais de chaque contrat à relevés annuels, trié par titulaire puis produit."""
     par_contrat: dict[tuple[str, str], list[Releve]] = {}
+    situations: dict[tuple[str, str], Releve] = {}
     for range_ in releves:
+        cle = (range_.titulaire, cle_du_contrat(range_.releve.numero))
         if range_.releve.est_annuel:
-            par_contrat.setdefault((range_.titulaire, cle_du_contrat(range_.releve.numero)), []).append(range_.releve)
+            par_contrat.setdefault(cle, []).append(range_.releve)
+        elif cle not in situations or range_.releve.date_arrete > situations[cle].date_arrete:
+            situations[cle] = range_.releve
     historiques = []
     for (titulaire, numero), liste in sorted(par_contrat.items()):
         liste.sort(key=lambda r: r.date_arrete)
-        taux = _taux_fonds_par_isin(liste)
+        taux, retro = _taux_fonds_par_isin(liste)
         # Taux de repli d'une année sans aucun fonds au taux connu : la moyenne du dernier relevé.
         repli = _taux_moyen({s.isin: s.valeur for s in liste[-1].supports if s.isin}, taux)
-        annees = tuple(
-            _annee(precedent, releve, taux, repli) for precedent, releve in zip([None, *liste], liste, strict=False)
-        )
-        historiques.append(HistoriqueFrais(titulaire, liste[-1].produit, numero, annees))
+        annees = [
+            _annee(precedent, releve, (taux, retro), repli)
+            for precedent, releve in zip([None, *liste], liste, strict=False)
+        ]
+        situation = situations.get((titulaire, numero))
+        if situation and situation.date_arrete.year == liste[-1].date_arrete.year + 1:
+            annees.append(_annee(liste[-1], situation, (taux, retro), repli))
+        historiques.append(HistoriqueFrais(titulaire, liste[-1].produit, numero, tuple(annees)))
     return historiques
 
 
-def _taux_fonds_par_isin(releves: list[Releve]) -> dict[str, Decimal]:
-    """Rendre les frais de gestion de chaque fonds, le tableau le plus récent l'emportant. MODELE § 5.1."""
+def _taux_fonds_par_isin(releves: list[Releve]) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+    """Rendre frais de gestion et rétrocessions de chaque fonds (points), le tableau le plus récent l'emportant. § 5.1."""
     taux: dict[str, Decimal] = {}
+    retro: dict[str, Decimal] = {}
     for releve in releves:
         taux.update({frais.isin: frais.frais_support for frais in releve.frais_supports})
-    return taux
+        retro.update({frais.isin: frais.retrocessions for frais in releve.frais_supports})
+    return taux, retro
 
 
-def _annee(precedent: Releve | None, releve: Releve, taux: dict[str, Decimal], repli: Decimal) -> AnneeFrais:
-    """Rendre les frais d'une année : encours moyen de chaque fonds fois ses frais de gestion. MODELE § 5.2."""
+def _annee(precedent: Releve | None, releve: Releve, taux_retro: tuple[dict[str, Decimal], dict[str, Decimal]],
+           repli: Decimal) -> AnneeFrais:  # fmt: skip
+    """Rendre les frais d'une année : encours moyen de chaque fonds fois ses frais de gestion. MODELE § 5.2, § 5.3.
+
+    Une situation (année en cours) compte au prorata des jours écoulés depuis le 1er janvier ; ses frais du relevé
+    sont les « FRAIS ANNEE » de son historique (§ 2.4).
+    """
+    taux, retro = taux_retro
     debut = {s.isin: s.valeur for s in precedent.supports if s.isin} if precedent else {}
     fin = {s.isin: s.valeur for s in releve.supports if s.isin}
     moyenne_connue = _taux_moyen(fin, taux) or repli
-    frais, estimes = ZERO, 0
+    duree = Decimal(1)
+    if not releve.est_annuel:
+        duree = Decimal(releve.date_arrete.timetuple().tm_yday) / Decimal(365)
+    frais = retrocessions = ZERO
+    estimes = 0
     for isin in debut.keys() | fin.keys():
-        encours_moyen = (debut.get(isin, ZERO) + fin.get(isin, ZERO)) / 2
+        encours_moyen = (debut.get(isin, ZERO) + fin.get(isin, ZERO)) / 2 * duree
         if isin not in taux:
             estimes += 1
         frais += encours_moyen * taux.get(isin, moyenne_connue) / CENT
-    frais_releve = releve.frais.total if releve.frais else ZERO
-    return AnneeFrais(releve.date_arrete.year, frais_releve, frais, estimes)
+        retrocessions += encours_moyen * retro.get(isin, ZERO) / CENT
+    if releve.est_annuel:
+        frais_releve = releve.frais.total if releve.frais else ZERO
+    else:
+        frais_releve = releve.frais_annee_en_cours or ZERO
+    versements = releve.mouvements.frais_versements if releve.mouvements else ZERO
+    return AnneeFrais(releve.date_arrete.year, frais_releve, frais, estimes, versements, retrocessions)
 
 
 def _taux_moyen(valeurs: dict[str, Decimal], taux: dict[str, Decimal]) -> Decimal:

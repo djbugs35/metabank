@@ -37,6 +37,9 @@ class AnneeSynthese:
     valeur_debut: Decimal = ZERO
     valeur_fin: Decimal = ZERO
     rachats: Decimal = ZERO
+    # MODELE § 5.3, en euros : part des frais reversée au moins à l'assureur et au distributeur.
+    frais_versements: Decimal = ZERO
+    retrocessions: Decimal = ZERO
 
     @property
     def rendement_frais(self) -> Decimal | None:
@@ -99,9 +102,7 @@ class Synthese:
 
 def synthetiser(nom: str, bilans: list[BilanContrat], historiques: list[HistoriqueFrais]) -> Synthese:
     """Rendre la synthèse des contrats donnés."""
-    frais_fonds = {
-        (h.titulaire, cle_du_contrat(h.numero), a.annee): a.frais_fonds for h in historiques for a in h.annees
-    }
+    frais_fonds = {(h.titulaire, cle_du_contrat(h.numero), a.annee): a for h in historiques for a in h.annees}
     suivis = [b for b in bilans if b.annees]
     annees = tuple(_annee(annee, suivis, frais_fonds) for annee in sorted({a.annee for b in suivis for a in b.annees}))
     return Synthese(
@@ -147,9 +148,9 @@ def _annee(annee: int, bilans: list[BilanContrat], frais_fonds: dict) -> AnneeSy
         verse=sum((a.apports for _, a in lignes), ZERO),
         gain=gain,
         frais_releve=sum((a.frais or ZERO for _, a in lignes), ZERO),
-        frais_fonds=sum(
-            (frais_fonds.get((b.titulaire, cle_du_contrat(b.numero), annee), ZERO) for b, _ in lignes), ZERO
-        ),
+        frais_fonds=_somme_frais(frais_fonds, lignes, annee, "frais_fonds"),
+        frais_versements=_somme_frais(frais_fonds, lignes, annee, "frais_versements"),
+        retrocessions=_somme_frais(frais_fonds, lignes, annee, "retrocessions"),
         rendement=_division(gain, fixe + flux_courant / 2),
         capital=fixe + flux_courant / 2 if fixe + flux_courant / 2 > 0 else None,
         ouverture_dans_l_annee=any(a.poids_estime for _, a in lignes),
@@ -161,6 +162,12 @@ def _annee(annee: int, bilans: list[BilanContrat], frais_fonds: dict) -> AnneeSy
         valeur_fin=sum((a.valeur_fin for _, a in lignes), ZERO),
         rachats=sum((a.rachats for _, a in lignes), ZERO),
     )
+
+
+def _somme_frais(frais: dict, lignes: list, annee: int, champ: str) -> Decimal:
+    """Rendre la somme d'un champ de l'historique des frais (§ 5) sur les contrats de l'année, en euros."""
+    return sum((getattr(frais[cle], champ) for b, _ in lignes
+                if (cle := (b.titulaire, cle_du_contrat(b.numero), annee)) in frais), ZERO)  # fmt: skip
 
 
 def progresser(bilans: list[BilanContrat], annees: tuple[AnneeSynthese, ...]) -> list[Progression]:

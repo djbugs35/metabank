@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -57,3 +58,24 @@ def test_annee_sans_aucun_fonds_connu_au_taux_moyen_du_dernier_releve():
         ReleveRange("A", _releve(2024, {"FR0000000001": 4000}, 0, {"FR0000000001": "1.50"})),
     ]
     assert historiques_frais(releves)[0].annees[0].frais_fonds == Decimal(30)
+
+
+def test_la_part_des_intermediaires_compte_frais_sur_versements_et_retrocessions():
+    """2024 : encours moyen 12 000 € ; rétrocessions à 1 % (moitié des 2 % du fonds) = 120 € ; 30 € à l'entrée."""
+    avec_versement = replace(_releve(2024, {"FR0000000001": 14000}, 120, {"FR0000000001": "2.00"}),
+                             mouvements=Mouvements(versements_nets=Decimal(2970), frais_versements=Decimal(30)))  # fmt: skip
+    releves = [ReleveRange("A", _releve(2023, {"FR0000000001": 10000}, 50, {})), ReleveRange("A", avec_versement)]
+    annee = historiques_frais(releves)[0].annees[-1]
+    assert (annee.frais_versements, annee.retrocessions, annee.part_intermediaires) == (
+        Decimal(30), Decimal(120), Decimal(150),
+    )  # fmt: skip
+
+
+def test_une_situation_ajoute_l_annee_en_cours_au_prorata_des_jours():
+    """Situation au 2 juillet 2025 (183e jour) : encours moyen 12 000 € fois 183/365, fonds à 2 % ; frais de l'historique."""
+    annuel = _releve(2024, {"FR0000000001": 10000}, 50, {"FR0000000001": "2.00"})
+    situation = replace(_releve(2025, {"FR0000000001": 14000}, 0, {}), date_arrete=date(2025, 7, 2), mouvements=None,
+                        frais=None, frais_annee_en_cours=Decimal(40))  # fmt: skip
+    annee = historiques_frais([ReleveRange("A", annuel), ReleveRange("A", situation)])[0].annees[-1]
+    assert (annee.annee, annee.frais_releve) == (2025, Decimal(40))
+    assert annee.frais_fonds == Decimal(12000) * Decimal(183) / Decimal(365) * Decimal(2) / Decimal(100)
