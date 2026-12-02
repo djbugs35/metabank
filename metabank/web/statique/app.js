@@ -9,7 +9,7 @@ import { afficherRevue, preparerRevue } from "./revue.js";
 import { afficherCreditsSimulation, preparerCreditsSimulation } from "./credits.js";
 import { afficherRegles, preparerRegles } from "./regles.js";
 import { afficherSynoptique, preparerSynoptique } from "./synoptique.js";
-import { barresEmpilees, courbes, echapper } from "./graphiques.js";
+import { barresEmpilees, barresGroupees, courbes, echapper, eurosCourts } from "./graphiques.js";
 import {
   anneeLibelle, creditsDeVue, creditsHtml, epargneHtml, euros, eurosSignes, fondsDeVue, livretsDeVue, livretsHtml, noteSansHistorique, patrimoineHtml, pct,
   reperesHtml, tableFondsHtml, tuilesHtml,
@@ -271,15 +271,52 @@ function afficherProgression(vue) {
 // Une carte par contrat (MODELE § 0, § 2.3) : la synthèse telle que la fiche CSV la donne, le contrôle seulement s'il
 // trouve un écart, les remarques du lecteur, puis les années.
 // Année par année, et depuis le début (MODELE § 6.6) : un tableau par contrat et un pour l'ensemble de la vue.
-function anneesCumuleesHtml(annees) {
-  const libelle = (a) => (a.en_cours_au ? `${a.annee} (au ${a.en_cours_au.slice(8, 10)}/${a.en_cours_au.slice(5, 7)})` : a.annee);
+// Montant suivi de son pourcentage entre parenthèses (MODELE § 6.6) ; signe pour un gagné ou une évolution.
+function montantPct(montant, part, signe = false, signePct = signe) {
+  const texte = signe ? eurosSignes(montant) : euros(montant);
+  return part === null || part === undefined ? texte : `${texte} <span class="pct-cellule">(${pct(part, signePct)})</span>`;
+}
+
+const anneesDesGraphes = new Map();
+const libelleAnnee = (a) => (a.en_cours_au ? `${a.annee} (au ${a.en_cours_au.slice(8, 10)}/${a.en_cours_au.slice(5, 7)})` : String(a.annee));
+
+function anneesCumuleesHtml(annees, id) {
+  anneesDesGraphes.set(id, annees);
+  const cellules = (a, s) => `<td class="n">${montantPct(a[`verse${s}`], a[`verse${s}_pct`])}</td>
+      <td class="n">${montantPct(a[`frais${s}`], a[`frais${s}_pct`])}</td>
+      <td class="n discret">${montantPct(a[`intermediaires${s}`], a[`intermediaires${s}_pct`])}</td>
+      <td class="n">${montantPct(a[`gain${s}`], a[`gain${s}_pct`], true)}</td>`;
   return `<div class="defile"><table class="annees-cumulees"><thead>
     <tr><th rowspan="2">Année</th><th colspan="4" class="n groupe">Dans l'année</th><th colspan="4" class="n groupe">Depuis le début</th>
       <th rowspan="2" class="n">Valeur fin</th></tr>
     <tr>${[1, 2].map(() => `<th class="n">Versé</th><th class="n">Frais</th><th class="n">dont intermédiaires</th><th class="n">Gagné</th>`).join("")}</tr>
-    </thead><tbody>${annees.map((a) => `<tr><td>${libelle(a)}</td>${["", "_cumule"].map((s) => `<td class="n">${euros(a[`verse${s}`])}</td>
-      <td class="n">${euros(a[`frais${s}`])}</td><td class="n discret">${euros(a[`intermediaires${s}`])}</td>
-      <td class="n">${eurosSignes(a[`gain${s}`])}</td>`).join("")}<td class="n">${euros(a.valeur)}</td></tr>`).join("")}</tbody></table></div>`;
+    </thead><tbody>${annees.map((a) => `<tr><td>${libelleAnnee(a)}</td>${cellules(a, "")}${cellules(a, "_cumule")}
+      <td class="n">${montantPct(a.valeur, a.valeur_pct, false, true)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="graphes-annees"><figure data-graphe="annee" data-id="${echapper(id)}"></figure>
+      <figure data-graphe="cumul" data-id="${echapper(id)}"></figure></div>`;
+}
+
+// Les deux graphiques sous chaque tableau : l'année (barres, % des sommes placées dessous) et le cumul (courbes).
+function tracerGraphesAnnees(conteneur) {
+  conteneur.querySelectorAll("figure[data-graphe]").forEach((figure) => {
+    const annees = anneesDesGraphes.get(figure.dataset.id) ?? [];
+    if (!annees.length) return;
+    const abscisses = annees.map(libelleAnnee);
+    const series = (s) => [
+      { classe: "serie-3", nom: "Gagné", valeurs: annees.map((a) => a[`gain${s}`]), sous: annees.map((a) => pct(a[`gain${s}_pct`], true)) },
+      { classe: "serie-2", nom: "Frais", valeurs: annees.map((a) => a[`frais${s}`]), sous: annees.map((a) => pct(a[`frais${s}_pct`])) },
+      { classe: "serie-4", nom: "dont intermédiaires", valeurs: annees.map((a) => a[`intermediaires${s}`]),
+        sous: annees.map((a) => pct(a[`intermediaires${s}_pct`])) },
+    ];
+    if (figure.dataset.graphe === "annee" || annees.length < 2) {
+      const cumul = figure.dataset.graphe === "cumul";
+      barresGroupees(figure, { titre: cumul ? "Depuis le début (% du versé cumulé)" : "Dans l'année (% des sommes placées)",
+        annees: abscisses, series: series(cumul ? "_cumule" : ""), formater: eurosCourts, largeur: 960 });
+    } else {
+      courbes(figure, { titre: "Depuis le début : gagné, frais et part des intermédiaires cumulés", abscisses,
+        series: series("_cumule"), formater: euros, legendeX: (x) => x, survol: () => {} });
+    }
+  });
 }
 
 function ficheContratHtml(c) {
@@ -299,7 +336,7 @@ function ficheContratHtml(c) {
     : `<p class="ok">Contrôle : les années refont le même versé et le même gagné.</p>`;
   const remarques = f.remarques.length ? `<details><summary>Remarques du lecteur (${f.remarques.length})</summary><ul>${f.remarques
     .map((r) => `<li class="note">${echapper(r)}</li>`).join("")}</ul></details>` : "";
-  const annees = f.annees.length ? anneesCumuleesHtml(f.annees)
+  const annees = f.annees.length ? anneesCumuleesHtml(f.annees, `c:${c.cle}`)
     : `<p class="note">Pas de relevés annuels : pas de détail par année.</p>`;
   return `<div class="carte fiche-contrat"><h3>${echapper(c.nom)}</h3>
     <p class="note">Au ${jour(f.date)}, d'après ${echapper(f.fichier)} (lu dans ${echapper(f.document)})</p>
@@ -310,7 +347,8 @@ function afficherAnneesVue(vue) {
   const annees = vue.annees_cumulees ?? [];
   $("bloc-annees-vue").classList.toggle("cache", !annees.length);
   $("titre-annees-vue").textContent = `${vue.nom} : tous les contrats, année par année`;
-  $("annees-vue").innerHTML = annees.length ? anneesCumuleesHtml(annees) : "";
+  $("annees-vue").innerHTML = annees.length ? anneesCumuleesHtml(annees, vue.id) : "";
+  tracerGraphesAnnees($("annees-vue"));
 }
 
 function afficherFichesContrats(vue) {
@@ -318,6 +356,7 @@ function afficherFichesContrats(vue) {
   const titulaire = vue.niveau === "personne" ? vue.nom : null;
   const contrats = etat.contrats.filter((c) => vue.niveau === "foyer" || (titulaire ? c.titulaire === titulaire : `c:${c.cle}` === vue.id));
   $("fiches-contrats").innerHTML = contrats.map(ficheContratHtml).join("");
+  tracerGraphesAnnees($("fiches-contrats"));
 }
 
 function afficherNotes(vue) {
