@@ -186,7 +186,11 @@ Pour chaque contrat (onglet Placements) et pour l'ensemble des contrats de la vu
 versé A, les frais F (relevé et fonds, § 5.2, § 5.4) dont la part des intermédiaires (§ 5.3), et le gagné G de
 l'année (§ 1, § 2.4), puis leurs cumuls depuis la première année suivie et la valeur en fin d'année (§ 6.4 pour
 l'ensemble : un contrat sans chiffres une année y garde sa dernière valeur). Le tableau d'un contrat est celui de sa
-propre vue : le tableau d'ensemble en est la somme. Le cumul des années peut différer du versé et du gagné lus sur le dernier document
+propre vue : le tableau d'ensemble en est la somme.
+Entre parenthèses, à côté de chaque montant : versé de l'année / valeur au 1er janvier ; frais, part des
+intermédiaires et gagné de l'année / sommes placées dans l'année (capital de § 6.1, base du rendement de l'année) ;
+cumuls de frais, de part des intermédiaires et de gagné / versé cumulé ; valeur en fin d'année : évolution
+(V_n / V_(n−1) − 1, V_0 = valeur au 1er janvier de la première année). Pas de pourcentage sans base positive. Le cumul des années peut différer du versé et du gagné lus sur le dernier document
 (§ 2.3) : l'écart est montré par le contrôle de la fiche du contrat.
 
 ### 6.2 Rentabilité annualisée depuis l'ouverture

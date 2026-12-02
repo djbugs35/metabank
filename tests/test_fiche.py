@@ -133,3 +133,12 @@ def test_les_annees_donnent_verse_frais_gagne_et_leurs_cumuls_le_global_somme_le
     for champ in ("verse", "frais", "intermediaires", "gain"):
         assert sum(a[champ] for a in foyer) == pytest.approx(sum(a[champ] for a in contrats))
         assert foyer[-1][f"{champ}_cumule"] == pytest.approx(sum(a[champ] for a in foyer))
+
+
+def test_chaque_montant_de_l_annee_a_son_pourcentage_sur_la_bonne_base(donnees):
+    vue = next(v for v in etat(donnees)["vues"] if v["niveau"] == "foyer")
+    for annee, ligne in zip(vue["annees"], vue["annees_cumulees"], strict=True):
+        # Gagné de l'année : sur les sommes placées, comme le rendement de l'année.
+        assert ligne["gain_pct"] == pytest.approx(annee["gain_taux"], abs=1e-6)
+        assert ligne["frais_pct"] == pytest.approx(ligne["frais"] / annee["capital"], abs=1e-6)
+        assert ligne["gain_cumule_pct"] == pytest.approx(ligne["gain_cumule"] / ligne["verse_cumule"], abs=1e-6)

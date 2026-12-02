@@ -252,17 +252,31 @@ def annees_cumulees(annees: tuple[AnneeSynthese, ...], valeurs: dict[int, Decima
     """
     resultat = []
     cumuls = dict.fromkeys(("verse", "frais", "intermediaires", "gain"), ZERO)
+    precedente: Decimal | None = None
     for a in annees:
         de_l_annee = {"verse": a.verse, "frais": a.frais, "intermediaires": a.frais_versements + a.retrocessions,
                       "gain": a.gain}  # fmt: skip
         cumuls = {cle: cumuls[cle] + montant for cle, montant in de_l_annee.items()}
+        valeur = valeurs.get(a.annee, a.valeur_fin)
+        depart = a.valeur_debut if precedente is None else precedente
         resultat.append({
             "annee": a.annee, "en_cours_au": a.en_cours_au.isoformat() if a.en_cours_au else None,
-            "valeur": _nombre(valeurs.get(a.annee, a.valeur_fin)),
+            "valeur": _nombre(valeur), "valeur_pct": _part(valeur - depart, depart),
             **{cle: _nombre(m) for cle, m in de_l_annee.items()},
             **{f"{cle}_cumule": _nombre(m) for cle, m in cumuls.items()},
+            # Pourcentages entre parenthèses (MODELE § 6.6) : versé de l'année / valeur au 1er janvier ; frais, part
+            # des intermédiaires et gagné / sommes placées dans l'année ; leurs cumuls / versé cumulé.
+            "verse_pct": _part(a.verse, a.valeur_debut),
+            **{f"{cle}_pct": _part(de_l_annee[cle], a.capital) for cle in ("frais", "intermediaires", "gain")},
+            **{f"{cle}_cumule_pct": _part(cumuls[cle], cumuls["verse"]) for cle in ("frais", "intermediaires", "gain")},
         })  # fmt: skip
+        precedente = valeur
     return resultat
+
+
+def _part(montant: Decimal, base: Decimal | None) -> float | None:
+    """Rendre montant / base en fraction (0,028 = 2,8 %), ou None sans base positive."""
+    return round(float(montant / base), 6) if base is not None and base > 0 else None
 
 
 def _taux_cible(analyse: AnalyseFrais) -> Decimal | None:

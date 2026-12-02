@@ -119,3 +119,5 @@ path.serie-4 { stroke: var(--serie-4); } circle.serie-4 { fill: var(--serie-4); 
 .fiche-contrat table.synthese td { padding: 3px 0; }
 .fiche-contrat table.synthese { width: 100%; margin: 8px 0; }
 table.annees-cumulees th.groupe { text-align: center; border-bottom: 1px solid var(--trait); }
+.pct-cellule { color: var(--texte-2); font-size: 12px; white-space: nowrap; }
+.graphes-annees figure { margin: 12px 0 0; }
