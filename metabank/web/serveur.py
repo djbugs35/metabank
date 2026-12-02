@@ -44,6 +44,7 @@ FICHIERS = {
     "/graphiques.js": ("graphiques.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/rendu.js": ("rendu.js", "text/javascript; charset=utf-8"),
+    "/placements_rendu.js": ("placements_rendu.js", "text/javascript; charset=utf-8"),
     "/comptes.js": ("comptes.js", "text/javascript; charset=utf-8"),
     "/configuration.js": ("configuration.js", "text/javascript; charset=utf-8"),
     "/synoptique.js": ("synoptique.js", "text/javascript; charset=utf-8"),
