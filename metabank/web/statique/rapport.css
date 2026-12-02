@@ -20,6 +20,13 @@ body.rapport .tuile .pct { font-size: 15px; }
 body.rapport figure { margin-top: 12px; }
 body.rapport table { font-size: 11.5px; margin-top: 8px; }
 body.rapport table.fonds td:first-child { white-space: normal; }
+/* Tableaux année par année : dix colonnes et leurs pourcentages tiennent dans la largeur A4. */
+body.rapport .defile { overflow: visible; }
+body.rapport table.annees-cumulees { font-size: 9px; }
+body.rapport table.annees-cumulees th, body.rapport table.annees-cumulees td { padding: 3px 3px; }
+body.rapport .pct-cellule { font-size: 8px; display: block; }
+body.rapport .fiche-contrat { border: 1px solid var(--trait); border-radius: 8px; padding: 10px 12px; margin-top: 10px; break-inside: avoid-page; }
+body.rapport .fiche-contrat table.synthese { width: 100%; }
 body.rapport th, body.rapport td { white-space: normal; padding: 5px 6px; }
 .mention { margin-top: 18px; }
 .page-points { margin-top: 18px; }

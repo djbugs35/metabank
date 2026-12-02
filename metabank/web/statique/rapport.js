@@ -1,8 +1,12 @@
 // Rapport à enregistrer en PDF : une page A4 par vue cochée dans l'application (/rapport?vues=foyer,p:Aude&fonds=1).
-import { barresGroupees, echapper } from "./graphiques.js";
+import { echapper } from "./graphiques.js";
 import {
-  MENTION, creditsDeVue, creditsHtml, epargneHtml, euros, fondsDeVue, livretsDeVue, livretsHtml, noteSansHistorique, patrimoineHtml, seriesAnnees,
-  pct, reperesHtml, tableAnneesHtml, tableFondsHtml, tuilesHtml,
+  anneesCumuleesHtml, contratsDeVue, echeancesDeVue, echeancesHtml, ficheContratHtml, locatifDeVue, locatifHtml, sansNumero,
+  tracerGraphesAnnees, tracerHistorique, tracerProgression,
+} from "./placements_rendu.js";
+import {
+  MENTION, creditsDeVue, creditsHtml, epargneHtml, euros, fondsDeVue, livretsDeVue, livretsHtml, noteSansHistorique, patrimoineHtml,
+  pct, reperesHtml, tableFondsHtml, tuilesHtml,
 } from "./rendu.js";
 
 const options = new URLSearchParams(location.search);
@@ -26,28 +30,59 @@ function anonymiser(etat) {
     patrimoine: Object.fromEntries(Object.entries(etat.patrimoine ?? {}).map(([cle, p]) => [cle, {
       ...p, lignes: p.lignes.map((l) => ({ ...l, nom: remplacer(l.nom), titulaire: remplacer(l.titulaire) })),
     }])),
+    contrats: etat.contrats.map((c) => ({ ...c, nom: remplacer(c.nom), titulaire: remplacer(c.titulaire) })),
+    echeances: (etat.echeances ?? []).map((e) => ({ ...e, titulaire: remplacer(e.titulaire), contrat: remplacer(e.contrat) })),
+    locatif: etat.locatif && { ...etat.locatif, titulaires: etat.locatif.titulaires.map(remplacer) },
+    historique: Object.fromEntries(Object.entries(etat.historique ?? {}).map(([cle, h]) => [cle, { ...h, reportes: h.reportes.map(remplacer) }])),
   };
 }
 
+// Une page par vue, dans l'ordre des onglets de l'application : patrimoine, épargne, crédits, bien locatif, placements
+// (valeur en fin d'année, année par année, fiche de chaque contrat, repères, échéances), fonds.
 function pageVue(etat, vue, rang) {
   const section = document.createElement("section");
   section.className = "page-vue";
   const note = noteSansHistorique(vue);
   const fonds = avec("fonds") ? fondsDeVue(etat, vue) : [];
   const patrimoine = etat.patrimoine?.[vue.id];
+  const historique = etat.historique?.[vue.id];
   const livrets = vue.niveau === "contrat" ? [] : livretsDeVue(etat, vue);
+  const credits = vue.niveau === "contrat" ? [] : creditsDeVue(etat, vue);
+  const locatif = vue.niveau === "contrat" ? null : locatifDeVue(etat, vue);
   const avecPlacements = vue.verse > 0 || vue.valeur > 0;
+  const reperes = vue.annees.filter((a) => etat.reperes?.[a.annee]);
+  const echeances = echeancesDeVue(etat, vue).map((e) => ({ ...e, contrat: sansNumero(e.contrat) }));
+  const reportes = historique?.reportes.length
+    ? `<p class="note">Comptés à leur première valeur connue avant leur premier relevé ou export : ${echapper(historique.reportes.map(sansNumero).join(", "))}.</p>` : "";
   section.innerHTML = `<h2>${echapper(vue.nom)}</h2>
-    ${patrimoine ? `<h3>Patrimoine</h3>${patrimoineHtml(patrimoine, { sansNumero: true })}` : ""}
+    ${patrimoine ? `<h3>Patrimoine</h3>${patrimoineHtml(patrimoine, { sansNumero: true })}
+      <figure id="historique-${rang}"></figure>${reportes}` : ""}
     ${livrets.length ? `<h3>Épargne disponible : livrets</h3>${etat.epargne?.[vue.id] ? epargneHtml(etat.epargne[vue.id]) : ""}
       ${livretsHtml(livrets, { sansNumero: true })}` : ""}
-    ${(vue.niveau !== "contrat" && creditsDeVue(etat, vue).length) ? `<h3>Crédits immobiliers</h3>${creditsHtml(creditsDeVue(etat, vue), etat.synthese_credits, patrimoine?.part_credits, { sansNumero: true })}` : ""}
+    ${credits.length ? `<h3>Crédits immobiliers</h3>${creditsHtml(credits, etat.synthese_credits, patrimoine?.part_credits, { sansNumero: true })}` : ""}
+    ${locatif ? `<h3>Bien locatif</h3>${locatifHtml(locatif)}` : ""}
     ${avecPlacements ? `<h3>${vue.niveau === "contrat" ? "Ce contrat" : "Placements : assurance vie, PER, PERP"}</h3>
-    <div class="tuiles">${tuilesHtml(vue)}</div>` : ""}
-    ${vue.annees.length && avecPlacements ? `<figure id="graphique-${rang}"></figure><table>${tableAnneesHtml(vue.annees)}</table>` : ""}
+      <div class="tuiles">${tuilesHtml(vue)}</div>
+      <figure id="progression-${rang}"></figure><p class="note" id="note-progression-${rang}"></p>
+      ${vue.annees_cumulees?.length ? `<h3>${echapper(vue.nom)} : tous les contrats, année par année</h3>${anneesCumuleesHtml(vue.annees_cumulees, `rapport-${rang}`)}
+        <p class="note">Frais : ceux du contrat (relevé) et ceux des fonds (estimés). Dont intermédiaires : frais sur versements et
+          rétrocessions des fonds, un minimum. Entre parenthèses : versé / valeur au 1er janvier ; frais, intermédiaires et gagné /
+          sommes placées ; cumuls / versé cumulé ; valeur : évolution sur un an.</p>` : ""}
+      <h3>Contrat par contrat</h3>${contratsDeVue(etat, vue).map((c) => ficheContratHtml(c, { pourPdf: true })).join("")}` : ""}
+    ${avecPlacements && reperes.length ? `<h3>Rendement de chaque année face aux repères publics</h3><table>${reperesHtml(reperes, etat.reperes)}</table>` : ""}
+    ${avecPlacements && echeances.length ? `<h3>Échéances et fiscalité</h3><ul>${echeancesHtml(echeances)}</ul>` : ""}
     ${note ? `<p class="note">${echapper(note)}</p>` : ""}
     ${fonds.length ? `<h3>Fonds, du plus coûteux au moins coûteux</h3><table class="fonds">${tableFondsHtml(fonds)}</table>` : ""}`;
   return section;
+}
+
+// Les graphiques d'une page, une fois la page dans le document (leurs figures doivent exister).
+function tracerPage(etat, vue, rang, section) {
+  const patrimoine = etat.patrimoine?.[vue.id];
+  if (patrimoine && etat.historique?.[vue.id]) tracerHistorique(document.getElementById(`historique-${rang}`), etat.historique[vue.id], patrimoine);
+  const progression = document.getElementById(`progression-${rang}`);
+  if (progression) document.getElementById(`note-progression-${rang}`).textContent = tracerProgression(progression, vue);
+  tracerGraphesAnnees(section);
 }
 
 // Questions factuelles à poser à l'assureur ou au conseiller : des faits à obtenir, pas des décisions à prendre.
@@ -98,15 +133,11 @@ async function construire() {
     <p class="discret">${echapper(vues.map((v) => v.nom).join(" · "))} — au ${date}, d'après les derniers relevés.</p></header>`;
   const allocation = avec("rdv") ? await (await fetch("/api/allocation")).json() : null;
   vues.forEach((vue, rang) => {
-    rapport.append(pageVue(etat, vue, rang));
+    const page = pageVue(etat, vue, rang);
+    rapport.append(page);
+    tracerPage(etat, vue, rang, page);
     const fiche = allocation && vue.niveau === "contrat" ? ficheRendezVous(etat, brut, vue, allocation) : null;
     if (fiche) rapport.append(fiche);
-    if (vue.annees.length && (vue.verse > 0 || vue.valeur > 0)) {
-      barresGroupees(document.getElementById(`graphique-${rang}`), {
-        titre: "Gagné et frais payés chaque année", annees: vue.annees.map((a) => a.annee),
-        series: seriesAnnees(vue.annees), formater: euros,
-      });
-    }
   });
   // Seuls les points des contrats couverts par les vues choisies : un PDF envoyé ne parle pas des autres.
   const prefixes = vues.map((v) => (v.niveau === "foyer" ? "" : v.niveau === "personne" ? `${v.nom} · ` : v.court));

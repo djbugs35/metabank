@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -218,3 +219,11 @@ def test_une_erreur_imprevue_rend_un_message_et_non_une_connexion_coupee(serveur
     monkeypatch.setattr(EtatEnCache, "lire", en_panne)
     statut, corps = _requete(f"{serveur}/api/etat")
     assert (statut, json.loads(corps)["erreur"]) == (500, "erreur interne : RuntimeError : base en travaux")
+
+
+def test_chaque_module_importe_par_une_page_est_servi(serveur):
+    """Un module importé mais absent de la liste des fichiers servis casse la page entière (import en échec)."""
+    statique = Path(__file__).parent.parent / "metabank" / "web" / "statique"
+    importes = {nom for f in statique.glob("*.js") for nom in re.findall(r'from "\./([\w_]+\.js)"', f.read_text())}
+    for nom in sorted(importes):
+        assert _requete(f"{serveur}/{nom}")[0] == 200, nom
