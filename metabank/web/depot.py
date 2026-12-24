@@ -16,6 +16,7 @@ from metabank.base.integration import importer_fichier
 from metabank.connecteurs.registre import composer_lecteur, lister_connecteurs
 from metabank.corrections import cle_contrat
 from metabank.depot_unique import importer_sans_titulaire
+from metabank.fiches import ranger_pdf_de_contrat
 from metabank.releves import TYPES_PAR_PREFIXE, lire_releve
 from metabank.releves.modele import Releve
 from metabank.releves.texte import ErreurLecture, extraire_texte
@@ -50,6 +51,7 @@ def deposer_releve(dossier: Path, titulaire: str, nom_fichier: str, contenu: byt
     if releve.est_annuel:
         provenance += f"/{releve.date_arrete.year}"
     chemin, deja = _archiver(dossier, provenance, _nom_propre(nom_fichier), contenu)
+    ranger_pdf_de_contrat(dossier, provenance, _nom_propre(nom_fichier), contenu)
     return _reponse(chemin, releve, deja_present=deja)
 
 

@@ -11,6 +11,7 @@ from metabank.bilan import faire_bilans
 from metabank.connecteurs.registre import lister_connecteurs, reconnaitre
 from metabank.releves import ReleveRange, lire_releve
 from metabank.releves.frais_supports import FraisSupport
+from metabank.releves.modele import Mouvements
 from metabank.releves.suravenir_situation import est_situation_suravenir, lire_situation_suravenir
 from metabank.releves.texte import ErreurLecture
 from metabank.synthese import synthetiser
@@ -172,3 +173,36 @@ def test_sans_les_premiers_releves_le_verse_ne_se_refait_pas():
     situation = replace(lire_situation_suravenir(SITUATION, "s.pdf"), numero=annuel.numero)
     [bilan] = faire_bilans([ReleveRange("Alice", annuel), ReleveRange("Alice", situation)])
     assert bilan.verse_mouvements is None and synthetiser("Alice", [bilan], []).ecart_verse == 0
+
+
+def _annuel_puis_situation():
+    annuel = replace(lire_releve((EXEMPLES / "suravenir_av_2025.txt").read_text(encoding="utf-8"), "", "assurance_vie"),
+                     valeur_precedente=Decimal(0))  # fmt: skip
+    situation = replace(lire_situation_suravenir(SITUATION, "s.pdf"), numero=annuel.numero,
+                        versements_bruts_depuis_origine=Decimal(30000), performance_annoncee=Decimal(-9000))  # fmt: skip
+    suivant = replace(annuel, date_arrete=date(2026, 12, 31), valeur=Decimal(21500), valeur_precedente=annuel.valeur,
+                      mouvements=Mouvements(versements_nets=Decimal(1500)))  # fmt: skip
+    return annuel, situation, suivant
+
+
+def test_le_cumul_imprime_sur_le_releve_annuel_fait_foi_apres_une_situation():
+    annuel, situation, suivant = _annuel_puis_situation()
+    suivant = replace(suivant, versements_bruts_depuis_origine=Decimal(30500))
+    [bilan] = faire_bilans([ReleveRange("Alice", r) for r in (annuel, situation, suivant)])
+    assert (bilan.apports_cumules, bilan.gain_cumule, bilan.verse_origine) == (
+        Decimal(30500),
+        Decimal(-9000),
+        "document",
+    )
+    assert any("d'après les mouvements" in a for a in bilan.anomalies)
+
+
+def test_un_releve_annuel_sans_cumul_prolonge_celui_de_la_derniere_situation():
+    annuel, situation, suivant = _annuel_puis_situation()
+    [bilan] = faire_bilans([ReleveRange("Alice", r) for r in (annuel, situation, suivant)])
+    # Situation : 30 000 dont 1 000 versés en 2026 ; le relevé 2026 en compte 1 500, donc 500 depuis la situation.
+    assert (bilan.apports_cumules, bilan.gain_cumule, bilan.verse_origine) == (
+        Decimal(30500),
+        Decimal(-9000),
+        "complete",
+    )

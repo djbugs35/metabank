@@ -10,9 +10,10 @@ from metabank.fiches import preparer_fiches
 from metabank.releves import lire_releve
 from metabank.releves.fiche import BOM, ENTETE, ecrire_fiche, lignes_du_releve, lire_fiche
 from metabank.releves.suravenir_situation import lire_situation_suravenir
+from metabank.web import depot
 from metabank.web.serveur import ENVOIS_JSON
 from metabank.web.vues import etat
-from tests.conftest import EXEMPLES, pdf, ranger
+from tests.conftest import ENTETE_PDF, EXEMPLES, pdf, ranger
 
 pytestmark = pytest.mark.usefixtures("pdf_simules")
 DOSSIER_AV = "Alice/AV - Suravenir - Vie Plus 270549974/2025"
@@ -116,11 +117,11 @@ def test_chaque_contrat_montre_sa_synthese_en_distinguant_le_document_du_calcul(
 
 
 def test_un_contrat_suivi_depuis_un_releve_intermediaire_montre_sa_valeur_de_depart(donnees):
-    """PER de Bruno : premier relevé en 2024, valeur au 1er janvier imprimée ; le gagné en part, et le dit."""
+    """AV d'Alice : premier relevé en 2025, aucun cumul imprimé ; le gagné part de la valeur au 1er janvier, et le dit."""
     contenu = etat(donnees)
-    per = next(c["fiche"] for c in contenu["contrats"] if c["titulaire"] == "Bruno" and c["fiche"]["annees"])
+    per = next(c["fiche"] for c in contenu["contrats"] if c["titulaire"] == "Alice")
     libelles = [ligne["libelle"] for ligne in per["lignes"]]
-    assert "Valeur au 1er janvier 2024" in libelles and "Gagné depuis le 1er janvier 2024" in libelles
+    assert "Valeur au 1er janvier 2025" in libelles and "Gagné depuis le 1er janvier 2025" in libelles
     foyer = next(v for v in contenu["vues"] if v["niveau"] == "foyer")
     # Dernière colonne de la progression : versé et valeurs de départ, plus le gagné, font la valeur.
     assert foyer["verse_et_depart"] + foyer["gain"] == pytest.approx(foyer["valeur"])
@@ -142,3 +143,95 @@ def test_chaque_montant_de_l_annee_a_son_pourcentage_sur_la_bonne_base(donnees):
         assert ligne["gain_pct"] == pytest.approx(annee["gain_taux"], abs=1e-6)
         assert ligne["frais_pct"] == pytest.approx(ligne["frais"] / annee["capital"], abs=1e-6)
         assert ligne["gain_cumule_pct"] == pytest.approx(ligne["gain_cumule"] / ligne["verse_cumule"], abs=1e-6)
+
+
+def _fiche_av(dossier):
+    ranger(dossier, f"{DOSSIER_AV}/Relevé annuel.pdf", pdf("suravenir_av_2025.txt"))
+    charger(dossier)
+    return dossier / DOSSIER_AV / "metabank-2025.csv"
+
+
+def _avec_valeur(texte: str, montant: str) -> str:
+    lignes = texte.splitlines()
+    rang = next(i for i, ligne in enumerate(lignes) if ligne.startswith("synthese;31/12/2025;valeur;"))
+    colonnes = lignes[rang].split(";")
+    colonnes[8] = montant
+    lignes[rang] = ";".join(colonnes)
+    return "\n".join(lignes) + "\n"
+
+
+def _valeurs(dossier) -> list[Decimal]:
+    return [r.releve.valeur for r in charger(dossier).releves]
+
+
+def test_relire_les_pdf_rend_aussi_ses_chiffres_a_l_application(tmp_path):
+    fiche = _fiche_av(tmp_path)
+    fiche.write_text(_avec_valeur(fiche.read_text(encoding="utf-8"), "12345,67"), encoding="utf-8")
+    assert _valeurs(tmp_path) == [Decimal("12345.67")]
+    preparer_fiches(tmp_path, lister_connecteurs(), relire=True)
+    assert _valeurs(tmp_path) == [Decimal(21100)]
+
+
+@pytest.mark.parametrize("encodage", ["cp1252", "mac_roman"])
+def test_une_fiche_reenregistree_par_un_tableur_hors_utf8_se_relit_avec_sa_correction(tmp_path, encodage):
+    fiche = _fiche_av(tmp_path)
+    texte = _avec_valeur(fiche.read_text(encoding="utf-8"), "12 345,67").lstrip(BOM).replace("\n", ";;\r\n")
+    fiche.write_bytes((texte + ";;;;;;;;;\r\n").encode(encodage))
+    resultat = charger(tmp_path)
+    assert [(r.releve.valeur, r.releve.fichier) for r in resultat.releves] == [
+        (Decimal("12345.67"), "Relevé annuel.pdf")
+    ]
+    assert resultat.erreurs == []
+
+
+@pytest.mark.parametrize(
+    ("avant", "apres", "message"),
+    [
+        ("mouvements.rachats", "mouvements.rachat", "rubrique inconnue"),
+        ("synthese;31/12/2025;valeur;", "sintese;31/12/2025;valeur;", "type inconnu"),
+        ("type;date;", "typ;date;", "aucun connecteur"),
+    ],
+)
+def test_une_faute_dans_la_fiche_est_signalee_et_garde_la_derniere_version_lisible(tmp_path, avant, apres, message):
+    fiche = _fiche_av(tmp_path)
+    fiche.write_text(fiche.read_text(encoding="utf-8").replace(avant, apres), encoding="utf-8")
+    resultat = charger(tmp_path)
+    assert [r.releve.valeur for r in resultat.releves] == [Decimal(21100)]
+    assert any(message in e for e in resultat.erreurs) and any(
+        "dernière version lisible" in e for e in resultat.erreurs
+    )
+
+
+@pytest.mark.parametrize("effacer", ["la ligne", "le montant"])
+def test_une_valeur_effacee_n_est_jamais_lue_comme_zero(tmp_path, effacer):
+    fiche = _fiche_av(tmp_path)
+    texte = fiche.read_text(encoding="utf-8")
+    if effacer == "le montant":
+        texte = _avec_valeur(texte, "")
+    else:
+        texte = "\n".join(ligne for ligne in texte.splitlines() if ";valeur;" not in ligne)
+    fiche.write_text(texte, encoding="utf-8")
+    resultat = charger(tmp_path)
+    assert [r.releve.valeur for r in resultat.releves] == [Decimal(21100)] and resultat.erreurs
+
+
+def test_un_document_supprime_avec_sa_fiche_n_est_plus_compte_puis_revient_si_on_le_redepose(tmp_path, monkeypatch):
+    fiche = _fiche_av(tmp_path)
+    source = fiche.with_name("Relevé annuel.pdf")
+    contenu = source.read_bytes()
+    fiche.unlink()
+    source.unlink()
+    assert _valeurs(tmp_path) == []
+    monkeypatch.setattr(depot, "extraire_texte", lambda chemin: chemin.read_bytes().removeprefix(ENTETE_PDF).decode())
+    depot.deposer_releve(tmp_path, "Alice", "releve.pdf", contenu)
+    assert _valeurs(tmp_path) == [Decimal(21100)]
+
+
+def test_un_releve_depose_par_la_page_a_sa_fiche_et_ses_chiffres(tmp_path, monkeypatch):
+    monkeypatch.setattr(depot, "extraire_texte", lambda chemin: chemin.read_bytes().removeprefix(ENTETE_PDF).decode())
+    depot.deposer_releve(tmp_path, "Alice", "releve.pdf", pdf("suravenir_av_2025.txt"))
+    assert _valeurs(tmp_path) == [Decimal(21100)]
+    # Sans titulaire (dossier surveillé, « Reconnaître le compte ») : même suite, dans le dossier du contrat connu.
+    suivant = pdf("suravenir_av_2025.txt").replace(b"21 100,00", b"21 200,00") + b"\n"
+    depot.deposer_releve(tmp_path, "", "rectifie.pdf", suivant)
+    assert len(list(tmp_path.glob("Alice/*/2025/*.pdf"))) == 2

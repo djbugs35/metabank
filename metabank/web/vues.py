@@ -199,21 +199,17 @@ def _fiche(bilan: BilanContrat) -> dict:
 
     origine : « document » pour un chiffre imprimé, « calcul » pour un chiffre refait (dit dans le libellé).
     """
-    situation = not bilan.annees or bilan.annees[-1].en_cours_au is not None or bilan.date_valeur.month != 12
     lignes = [{"libelle": "Valeur", "montant": _nombre(bilan.valeur), "origine": "document"}]
     if bilan.apports_cumules is not None:
-        lignes.append(
-            {
-                "libelle": "Cumul des versements" if situation else "Versements (somme des relevés annuels)",
-                "montant": _nombre(bilan.apports_cumules),
-                "origine": "document" if situation else "calcul",
-            }
-        )
+        libelles_verse = {"document": "Cumul des versements", "somme": "Versements (somme des relevés annuels)",
+                   "complete": "Cumul des versements (dernier imprimé, plus les versements depuis)"}  # fmt: skip
+        lignes.append({"libelle": libelles_verse[bilan.verse_origine], "montant": _nombre(bilan.apports_cumules),
+                       "origine": "document" if bilan.verse_origine == "document" else "calcul"})  # fmt: skip
     if bilan.rachats_cumules:
         lignes.append(
             {"libelle": "Cumul des rachats", "montant": _nombre(bilan.rachats_cumules), "origine": "document"}
         )
-    depart = bilan.annees[0].valeur_debut if bilan.annees and not situation else ZERO
+    depart = bilan.annees[0].valeur_debut if bilan.annees and bilan.verse_origine == "somme" else ZERO
     if depart:
         # Suivi depuis un relevé intermédiaire : le gagné part de la valeur au 1er janvier imprimée. MODELE § 2.1.
         lignes.append({"libelle": f"Valeur au 1er janvier {bilan.annees[0].annee}", "montant": _nombre(depart),

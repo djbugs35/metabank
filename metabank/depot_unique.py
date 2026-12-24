@@ -14,8 +14,10 @@ from pathlib import Path, PurePosixPath
 
 from metabank.base.integration import importer_fichier, ouvrir_base
 from metabank.base.lot import LectureImpossible
+from metabank.connecteurs._releves import ConnecteurReleve
 from metabank.connecteurs.contrat import Connecteur, Reconnaissance
 from metabank.connecteurs.registre import composer_lecteur, reconnaitre
+from metabank.fiches import ranger_pdf_de_contrat
 
 DOSSIER_DEPOT = "depot"
 SOUS_DOSSIER_TRAITES = "importes"
@@ -90,7 +92,10 @@ def importer_sans_titulaire(dossier_data: Path, connecteurs: list[Connecteur], n
         provenance = provenance_du_compte(connexion, reconnaissance)
     finally:
         connexion.close()
-    return importer_fichier(dossier_data, provenance, nom, contenu, lire)
+    resultat = importer_fichier(dossier_data, provenance, nom, contenu, lire)
+    if resultat.connecteur in {c.nom for c in connecteurs if isinstance(c, ConnecteurReleve)}:
+        ranger_pdf_de_contrat(dossier_data, provenance, nom, contenu)
+    return resultat
 
 
 def traiter_dossier_depot(dossier_data: Path, depot: Path, connecteurs: list[Connecteur]) -> BilanDepot:

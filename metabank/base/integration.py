@@ -112,6 +112,60 @@ def importer_fichier(dossier_data: Path, provenance: str, nom: str, contenu: byt
             connexion.close()
 
 
+def remplacer_releves(dossier_data: Path, fiches: list[tuple[str, str, bytes]], lire: Lecteur) -> list[str]:
+    """Ne garder en base que les relevés des fiches présentes ; rendre les fiches illisibles, avec ce qui a été gardé.
+
+    Les archives gardent toutes les versions d'une fiche : sans ce remplacement, une correction annulée ou un document
+    supprimé restait compté. Une fiche illisible garde sa dernière version archivée lisible, plutôt que de faire
+    disparaître un contrat du total. MODELE § 0.
+
+    Args:
+        fiches: (provenance, nom, contenu) de chaque fiche rangée sous data/<titulaire>/<contrat>/.
+    """
+    with VERROU_DONNEES:
+        connexion = ouvrir_base(dossier_data, lire)
+        illisibles, lots = [], []
+        try:
+            for provenance, nom, contenu in fiches:
+                try:
+                    lot = lire(provenance, nom, contenu)
+                except ValueError:
+                    lot = None
+                if lot is None:
+                    lot = _derniere_version_lisible(connexion, dossier_data, provenance, nom, lire)
+                    suite = "dernière version lisible gardée" if lot else "aucune version lisible, contrat non compté"
+                    illisibles.append(f"{provenance}/{nom} : fiche illisible, {suite}")
+                if lot is not None:
+                    lots.append((lot, calculer_empreinte(contenu)))
+            with connexion:
+                connexion.execute("DELETE FROM releves")
+                for lot, empreinte in lots:
+                    archive = connexion.execute("SELECT id FROM archives WHERE empreinte = ?", (empreinte,)).fetchone()
+                    enregistrer_lot(connexion, lot, archive[0] if archive else None)
+        finally:
+            connexion.close()
+        return illisibles
+
+
+def _derniere_version_lisible(
+    connexion: sqlite3.Connection, dossier_data: Path, provenance: str, nom: str, lire: Lecteur
+) -> Lot | None:
+    """Rendre le lot de la version archivée la plus récente de cette fiche qui se lit encore, ou None."""
+    radical = f"{provenance}/{Path(nom).stem}"
+    archives = connexion.execute("SELECT chemin FROM archives ORDER BY archivee_le DESC, id DESC").fetchall()
+    for (chemin,) in archives:
+        # « metabank-2025.csv », « metabank-2025 (2).csv »… : les versions successives de la même fiche.
+        if chemin != f"{radical}.csv" and not chemin.startswith(f"{radical} ("):
+            continue
+        try:
+            lot = lire(provenance, nom, (dossier_data / DOSSIER / chemin).read_bytes())
+        except ValueError:
+            continue
+        if lot is not None:
+            return lot
+    return None
+
+
 def reconstruire(dossier_data: Path, lire: Lecteur) -> Path:
     """Rendre le chemin de data/metabank.db, refaite depuis data/archives/ seules.
 

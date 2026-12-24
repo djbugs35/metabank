@@ -18,7 +18,16 @@ from metabank.connecteurs._provenance import morceaux_provenance
 from metabank.connecteurs._releves import ConnecteurReleve
 from metabank.connecteurs.contrat import Connecteur
 from metabank.releves import TYPES_PAR_PREFIXE
-from metabank.releves.fiche import BOM, NOM, ecrire_fiche, lignes_du_releve, sources_de_la_fiche
+from metabank.releves.fiche import (
+    BOM,
+    NOM,
+    decoder_fiche,
+    ecrire_fiche,
+    est_fiche,
+    lignes_du_releve,
+    nom_de_source,
+    sources_de_la_fiche,
+)
 from metabank.releves.texte import ErreurLecture, extraire_texte_contenu
 
 
@@ -50,12 +59,16 @@ def preparer_fiches(dossier_data: Path, connecteurs: list[Connecteur], relire: b
 
 def _preparer_dossier(dossier_data: Path, dossier: Path, pdfs: list[Path], lecteurs: list[ConnecteurReleve],
                       relire: bool, bilan: BilanFiches) -> None:  # fmt: skip
-    deja = set() if relire else {s for f in dossier.glob(NOM.format(annee="*")) for s in sources_de_la_fiche(_lire(f))}
+    existantes = [] if relire else [_lire(f) for f in dossier.glob(NOM.format(annee="*"))]
+    if not all(est_fiche(texte) for texte in existantes):
+        # En-tête abîmé : on ne sait plus ce que la fiche contient, y ajouter doublerait. L'archivage la signale.
+        return
+    deja = {source for texte in existantes for source in sources_de_la_fiche(texte)}
     _, morceaux = morceaux_provenance(dossier.relative_to(dossier_data).as_posix())
     type_indique = TYPES_PAR_PREFIXE.get(morceaux[0].upper())
     nouvelles: dict[int, list[list[str]]] = defaultdict(list)
     for pdf in pdfs:
-        if pdf.name in deja:
+        if nom_de_source(pdf.name) in deja:
             continue
         try:
             texte = extraire_texte_contenu(pdf.read_bytes())
@@ -79,7 +92,7 @@ def _preparer_dossier(dossier_data: Path, dossier: Path, pdfs: list[Path], lecte
 
 
 def _lire(fiche: Path) -> str:
-    return fiche.read_text(encoding="utf-8")
+    return decoder_fiche(fiche.read_bytes())
 
 
 def _lignes(texte: str) -> list[list[str]]:
@@ -92,3 +105,23 @@ def _ecrire(fiche: Path, texte: str) -> None:
     temporaire = fiche.with_name(fiche.name + ".tmp")
     temporaire.write_text(texte, encoding="utf-8")
     temporaire.replace(fiche)
+
+
+def ranger_pdf_de_contrat(dossier_data: Path, provenance: str, nom: str, contenu: bytes) -> Path | None:
+    """Rendre où un PDF déposé a été copié dans data/<titulaire>/<contrat>/, ou None s'il y était déjà.
+
+    Un dépôt par la page ou le dossier surveillé n'allait que dans les archives, où aucune fiche n'est écrite : ses
+    chiffres n'apparaissaient pas.
+    """
+    dossier = dossier_data / provenance
+    if any(f.read_bytes() == contenu for f in dossier.glob("*") if f.suffix.lower() == ".pdf"):
+        return None
+    dossier.mkdir(parents=True, exist_ok=True)
+    cible, rang = dossier / nom, 2
+    while cible.exists():
+        cible = dossier / f"{Path(nom).stem} ({rang}){Path(nom).suffix}"
+        rang += 1
+    temporaire = cible.with_name(cible.name + ".tmp")
+    temporaire.write_bytes(contenu)
+    temporaire.replace(cible)
+    return cible
