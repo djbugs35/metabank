@@ -10,14 +10,11 @@ from metabank.base.lot import CompteLu, LectureImpossible, Lot, ReleveLu
 from metabank.connecteurs._provenance import morceaux_provenance
 from metabank.connecteurs._releves import lot_du_releve
 from metabank.connecteurs.contrat import ConnecteurFichier, Reconnaissance
-from metabank.releves.fiche import FicheIllisible, est_fiche, lire_fiche
+from metabank.releves.fiche import FicheIllisible, decoder_fiche, est_fiche, lire_fiche
 
 
 def _texte(contenu: bytes) -> str | None:
-    try:
-        texte = contenu.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
+    texte = decoder_fiche(contenu)
     return texte if est_fiche(texte) else None
 
 

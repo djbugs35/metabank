@@ -4,12 +4,13 @@ Les fichiers d'origine ne sont ni déplacés ni modifiés : on peut relancer, co
 la vérification sans écart. Le rapport ne montre ni montant ni numéro complet.
 """
 
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from metabank.banque import lire_comptes
 from metabank.base.archives import DOSSIERS_RESERVES
-from metabank.base.integration import importer_fichier, ouvrir_base
+from metabank.base.integration import importer_fichier, ouvrir_base, remplacer_releves
 from metabank.base.lecture import lire_comptes_bancaires, lire_releves
 from metabank.base.verrou import VERROU_DONNEES
 from metabank.connecteurs.contrat import Connecteur
@@ -18,6 +19,7 @@ from metabank.fiches import preparer_fiches
 from metabank.releves import lire_dossier
 
 EXTENSIONS = (".pdf", ".csv")
+FICHE = re.compile(r"metabank-\d{4}\.csv")
 
 
 @dataclass
@@ -59,6 +61,12 @@ def archiver_donnees(dossier_data: Path, connecteurs: list[Connecteur]) -> Bilan
                 bilan.deja_presents += 1
             else:
                 bilan.archives += 1
+        fiches = [f for f in fichiers if FICHE.fullmatch(f.name)]
+        bilan.refus += remplacer_releves(
+            dossier_data,
+            [(f.relative_to(dossier_data).parent.as_posix(), f.name, f.read_bytes()) for f in fiches],
+            lire,
+        )
         return bilan
 
 

@@ -60,6 +60,9 @@ class BilanContrat:
     # PDF du document le plus récent, et vrai si le gagné est la performance qu'il imprime (non un calcul).
     document: str = ""
     gain_imprime: bool = False
+    # D'où vient le versé (§ 2.3) : « document » le plus récent, « complete » (dernier document qui l'imprime, plus les
+    # mouvements depuis), ou « somme » des années quand aucun document ne l'imprime.
+    verse_origine: str = "document"
 
     @property
     def numero_masque(self) -> str:
@@ -137,47 +140,58 @@ def _poids_versements(fin_annee: date, valeur_debut: Decimal, ouverture: date | 
     return MILIEU, True
 
 
+def _cumul_lu(releves: list[Releve], annees: list[Annee], cumul: str, de_l_annee: str,
+              mouvement: str) -> tuple[Decimal | None, bool]:  # fmt: skip
+    """Rendre un cumul depuis l'origine (euros) et vrai s'il est imprimé sur le dernier document. MODELE § 2.3.
+
+    Le document le plus récent qui l'imprime fait foi ; ce qui a bougé depuis s'y ajoute, d'après les années.
+
+    Args:
+        cumul, de_l_annee: champs du relevé (cumul depuis l'origine ; part de l'année d'une situation).
+        mouvement: champ correspondant d'une année (« apports », « rachats »).
+    """
+    lu = next((r for r in reversed(releves) if getattr(r, cumul) is not None), None)
+    if lu is None:
+        return None, False
+    if lu is releves[-1]:
+        return getattr(lu, cumul), True
+    total = getattr(lu, cumul) + sum((getattr(a, mouvement) for a in annees if a.annee > lu.date_arrete.year), ZERO)
+    if not lu.est_annuel:
+        # Situation suivie du relevé de la même année : seul ce qui a suivi la situation s'ajoute.
+        meme_annee = next((a for a in annees if a.annee == lu.date_arrete.year), None)
+        if meme_annee is not None:
+            total += getattr(meme_annee, mouvement) - (getattr(lu, de_l_annee) or ZERO)
+    return total, False
+
+
 def _bilan_contrat(titulaire: str, releves: list[Releve], ouverture: date | None) -> BilanContrat:
     anomalies = [anomalie for releve in releves for anomalie in releve.anomalies]
-    annees = _annees(releves, anomalies, ouverture)
-    en_cours = _annee_en_cours(releves, annees)
-    annees_affichees = [*annees, en_cours] if en_cours else annees
+    annuelles = _annees(releves, anomalies, ouverture)
+    en_cours = _annee_en_cours(releves, annuelles)
+    annees = [*annuelles, en_cours] if en_cours else annuelles
     dernier = releves[-1]
-    apports: Decimal | None
-    gain: Decimal | None
-    frais: Decimal | None
-    verse_mouvements = gain_operations = None
-    if annees and not dernier.est_annuel and dernier.versements_bruts_depuis_origine is not None:
-        # Relevés annuels suivis d'une situation : versé, valeur et performance lus sur la situation, qui font foi.
-        # Sans performance imprimée : gagné = valeur moins versé plus rachats. MODELE § 2.3.
-        apports = dernier.versements_bruts_depuis_origine
-        rachats = dernier.rachats_depuis_origine or ZERO
-        gain = dernier.performance_annoncee
-        if gain is None:
-            gain = dernier.valeur - apports + rachats
-        frais = sum((a.frais for a in annees_affichees if a.frais is not None), ZERO)
-        if en_cours is not None and annees[0].valeur_debut == ZERO:
-            # Contrôle : versé et gagné refaits par les mouvements de chaque année, depuis l'ouverture.
-            verse_mouvements = sum((a.apports for a in annees_affichees), ZERO)
-            gain_operations = sum((a.gain for a in annees_affichees), ZERO)
-            _comparer_au_cumul_de_l_assureur(apports, verse_mouvements, anomalies)
-    elif annees:
+    apports, verse_imprime = _cumul_lu(
+        releves, annees, "versements_bruts_depuis_origine", "versements_annee_en_cours", "apports"
+    )
+    rachats_lus, _ = _cumul_lu(releves, annees, "rachats_depuis_origine", "rachats_annee_en_cours", "rachats")
+    rachats = rachats_lus if rachats_lus is not None else sum((a.rachats for a in annees), ZERO)
+    origine = "somme" if apports is None else "document" if verse_imprime else "complete"
+    depart = annees[0].valeur_debut if annees else ZERO
+    gain = dernier.performance_annoncee
+    if apports is not None and gain is None:
+        gain = dernier.valeur - apports + rachats
+    elif apports is None and annees:
+        # Aucun document n'imprime le cumul : somme des années, depuis le premier relevé. MODELE § 2.1.
         apports = sum((a.apports for a in annees), ZERO)
-        rachats = sum((a.rachats for a in annees), ZERO)
-        frais = sum((a.frais for a in annees if a.frais is not None), ZERO)
-        gain = annees[-1].valeur_fin - apports + rachats
-        if annees[0].valeur_debut > ZERO:
+        gain = annees[-1].valeur_fin - depart - apports + rachats
+        if depart > ZERO:
             anomalies.append(f"cumul depuis {annees[0].annee} seulement : relevés antérieurs absents")
-            gain -= annees[0].valeur_debut
-        else:
-            # Relevés annuels seuls : le versé et le gagné du document sont ceux des années ; écart nul.
-            verse_mouvements, gain_operations = apports, sum((a.gain for a in annees), ZERO)
-    else:
-        # Relevé de situation seul : cumul depuis l'origine tel que donné par l'assureur. MODELE § 2.
-        apports = dernier.versements_bruts_depuis_origine
-        rachats = dernier.rachats_depuis_origine or ZERO
-        gain = dernier.valeur - apports + rachats if apports is not None else None
-        frais = None
+    verse_mouvements = gain_operations = None
+    if annees and depart == ZERO and apports is not None and (dernier.est_annuel or en_cours):
+        # Contrôle : versé et gagné refaits par les mouvements de chaque année, depuis l'ouverture. MODELE § 2.3.
+        verse_mouvements = sum((a.apports for a in annees), ZERO)
+        gain_operations = sum((a.gain for a in annees), ZERO)
+        _comparer_au_cumul_de_l_assureur(apports, verse_mouvements, anomalies)
     return BilanContrat(
         titulaire=titulaire,
         assureur=dernier.assureur,
@@ -186,17 +200,18 @@ def _bilan_contrat(titulaire: str, releves: list[Releve], ouverture: date | None
         type_contrat=dernier.type_contrat,
         date_valeur=dernier.date_arrete,
         valeur=dernier.valeur,
-        annees=tuple(annees_affichees),
+        annees=tuple(annees),
         apports_cumules=apports,
         rachats_cumules=rachats,
         gain_cumule=gain,
-        frais_cumules=frais,
+        frais_cumules=sum((a.frais for a in annees if a.frais is not None), ZERO) if annees else None,
         anomalies=tuple(anomalies),
         date_ouverture=ouverture,
         verse_mouvements=verse_mouvements,
         gain_operations=gain_operations,
         document=dernier.fichier,
-        gain_imprime=not dernier.est_annuel and dernier.performance_annoncee is not None,
+        gain_imprime=dernier.performance_annoncee is not None,
+        verse_origine=origine,
     )
 
 

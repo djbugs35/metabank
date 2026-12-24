@@ -14,6 +14,12 @@ date du document). L'application ne lit que ces fiches ; un PDF ne donne plus qu
   versements_annee, cumul_versements, cumul_rachats, performance_annoncee, primes_non_remboursees,
   taux_frais_fonds_euros, mouvements.*, frais.*), support (fonds détenu), frais_support (taux du tableau des frais
   d'un fonds), operation (historique : jour, nature imprimée, fonds nommé, montant), anomalie (remarque du lecteur).
+- Seules les fiches présentes comptent : une correction annulée ou une fiche supprimée (avec son PDF) disparaît des
+  chiffres au chargement suivant. Les archives gardent toutes les versions, à titre d'historique seulement.
+- Rien n'est remplacé par zéro : type ou rubrique inconnus, montant absent, valeur ou identité du contrat manquante
+  rendent la fiche illisible. Sa dernière version lisible reste alors utilisée, et l'onglet Relevés dit la ligne en
+  cause. Une fiche réenregistrée hors UTF-8 (Windows-1252, Mac Roman) se relit.
+- Un PDF déposé par la page ou le dossier surveillé est aussi copié dans le dossier de son contrat, où sa fiche s'écrit.
 - Une fiche existante n'est jamais réécrite : une correction faite à la main y reste. Un PDF que la fiche ne cite pas
   encore y est ajouté à la fin. « Relire les PDF » (onglet Relevés) réécrit toutes les fiches depuis les PDF.
 - La synthèse fait foi (document légal) ; versé de l'année en cours (§ 2.4) et coupons (§ 13.1) sont refaits depuis
@@ -74,6 +80,10 @@ La situation est un document légal : ses chiffres de synthèse font foi. Valeur
 situation (valeur, cumul des versements bruts, cumul des rachats bruts) ; gagné = « Performance (+/- value fiscale)
 en € » imprimée, ou valeur − versé + rachats si elle ne l'est pas (comme 2.2) ; les années restent celles des relevés
 annuels plus l'année en cours (§ 2.4) ; frais = Σ F des mêmes années.
+Quand un relevé annuel suit la situation, la même règle vaut : le cumul des versements qu'il imprime (PER) fait foi ;
+s'il ne l'imprime pas (assurance vie), versé = cumul du dernier document qui l'imprime + versements depuis (année du
+relevé moins la part déjà comptée par la situation). De même pour les rachats. La somme des années (§ 2.1) ne sert que
+si aucun document n'imprime de cumul.
 Contrôle du gagné : gagné refait = Σ gains des années (mêmes conditions que le contrôle du versé ci-dessous) ;
 écart = gagné du document − gagné refait.
 Contrôle du versé : quand les relevés annuels partent de l'ouverture (V₀ = 0) et que la situation donne l'année en

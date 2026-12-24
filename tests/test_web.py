@@ -52,7 +52,9 @@ def test_releve_annuel_range_par_titulaire_contrat_et_annee(tmp_path):
 def test_meme_releve_depose_deux_fois_n_est_pas_duplique(tmp_path):
     deposer_releve(tmp_path, "Alice", "r.pdf", PDF)
     assert deposer_releve(tmp_path, "Alice", "r.pdf", PDF)["deja_present"] is True
-    assert len(list(tmp_path.rglob("*.pdf"))) == 1
+    # Une seule fois dans les archives, et une seule dans le dossier du contrat, où sa fiche CSV s'écrit.
+    assert len(list((tmp_path / "archives").rglob("*.pdf"))) == 1
+    assert len(list((tmp_path / "Alice").rglob("*.pdf"))) == 1
 
 
 def test_releve_va_dans_le_dossier_existant_du_contrat(tmp_path):
