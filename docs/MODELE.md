@@ -168,6 +168,8 @@ des fonds = Σ ((V au 31/12 précédent + V au 31/12) / 2) × R / 100, R étant 
 des frais sur les supports (déjà dans B). Ce sont des sommes reversées à l'assureur et au distributeur : le relevé ne
 dit pas leur partage, ni la part des frais de gestion du contrat que l'assureur reverse au conseiller. C'est donc
 un minimum de ce qui rémunère les intermédiaires.
+Affichage (bloc « Frais : combien, et pour qui ») : frais de l'année = part des intermédiaires + autres frais ; part
+des intermédiaires / frais, pour l'année et en cumul depuis le premier relevé.
 
 ### 5.4 Année en cours, d'après la situation
 Après le dernier relevé annuel, une situation de l'année suivante ajoute une année partielle : frais du relevé =

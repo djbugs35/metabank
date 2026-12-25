@@ -264,6 +264,10 @@ def annees_cumulees(annees: tuple[AnneeSynthese, ...], valeurs: dict[int, Decima
             # des intermédiaires et gagné / sommes placées dans l'année ; leurs cumuls / versé cumulé.
             "verse_pct": _part(a.verse, a.valeur_debut),
             **{f"{cle}_pct": _part(de_l_annee[cle], a.capital) for cle in ("frais", "intermediaires", "gain")},
+            # Partage des frais entre intermédiaires (au moins) et le reste, en euros et en part des frais. § 5.3.
+            "frais_autres": _nombre(de_l_annee["frais"] - de_l_annee["intermediaires"]),
+            "part_intermediaires": _part(de_l_annee["intermediaires"], a.frais),
+            "part_intermediaires_cumule": _part(cumuls["intermediaires"], cumuls["frais"]),
             **{f"{cle}_cumule_pct": _part(cumuls[cle], cumuls["verse"]) for cle in ("frais", "intermediaires", "gain")},
         })  # fmt: skip
         precedente = valeur

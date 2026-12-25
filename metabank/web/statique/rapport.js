@@ -1,8 +1,8 @@
 // Rapport à enregistrer en PDF : une page A4 par vue cochée dans l'application (/rapport?vues=foyer,p:Aude&fonds=1).
 import { echapper } from "./graphiques.js";
 import {
-  anneesCumuleesHtml, contratsDeVue, echeancesDeVue, echeancesHtml, ficheContratHtml, locatifDeVue, locatifHtml, sansNumero,
-  tracerGraphesAnnees, tracerHistorique, tracerProgression,
+  anneesCumuleesHtml, contratsDeVue, echeancesDeVue, echeancesHtml, ficheContratHtml, fraisHtml, locatifDeVue, locatifHtml, sansNumero,
+  tracerFrais, tracerGraphesAnnees, tracerHistorique, tracerProgression,
 } from "./placements_rendu.js";
 import {
   MENTION, creditsDeVue, creditsHtml, epargneHtml, euros, fondsDeVue, livretsDeVue, livretsHtml, noteSansHistorique, patrimoineHtml,
@@ -63,6 +63,7 @@ function pageVue(etat, vue, rang) {
     ${locatif ? `<h3>Bien locatif</h3>${locatifHtml(locatif)}` : ""}
     ${avecPlacements ? `<h3>${vue.niveau === "contrat" ? "Ce contrat" : "Placements : assurance vie, PER, PERP"}</h3>
       <div class="tuiles">${tuilesHtml(vue)}</div>
+      ${vue.annees_cumulees?.length ? `<h3>Frais : combien, et pour qui</h3>${fraisHtml(etat, vue)}` : ""}
       <figure id="progression-${rang}"></figure><p class="note" id="note-progression-${rang}"></p>
       ${vue.annees_cumulees?.length ? `<h3>${echapper(vue.nom)} : tous les contrats, année par année</h3>${anneesCumuleesHtml(vue.annees_cumulees, `rapport-${rang}`)}
         <p class="note">Frais : ceux du contrat (relevé) et ceux des fonds (estimés). Dont intermédiaires : frais sur versements et
@@ -82,6 +83,7 @@ function tracerPage(etat, vue, rang, section) {
   if (patrimoine && etat.historique?.[vue.id]) tracerHistorique(document.getElementById(`historique-${rang}`), etat.historique[vue.id], patrimoine);
   const progression = document.getElementById(`progression-${rang}`);
   if (progression) document.getElementById(`note-progression-${rang}`).textContent = tracerProgression(progression, vue);
+  tracerFrais(section, vue);
   tracerGraphesAnnees(section);
 }
 

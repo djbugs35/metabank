@@ -113,7 +113,7 @@ rect.serie-5, i.serie-5 { fill: var(--texte-2); background: var(--texte-2); }
 rect.serie-6, i.serie-6 { fill: var(--trait); background: var(--trait); }
 path.serie-4 { stroke: var(--serie-4); } circle.serie-4 { fill: var(--serie-4); }
 
-.fiches { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.fiches { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .fiche-contrat table { font-size: 14px; }
 .fiche-contrat h3 { margin: 0 0 4px; font-size: 16px; }
 .fiche-contrat table.synthese td { padding: 3px 0; }
@@ -121,3 +121,7 @@ path.serie-4 { stroke: var(--serie-4); } circle.serie-4 { fill: var(--serie-4); 
 table.annees-cumulees th.groupe { text-align: center; border-bottom: 1px solid var(--trait); }
 .pct-cellule { color: var(--texte-2); font-size: 12px; white-space: nowrap; }
 .graphes-annees figure { margin: 12px 0 0; }
+/* Frais et part des intermédiaires : la même couleur (serie-4) dans le graphique et le tableau. */
+.tuiles.deux, body.rapport .tuiles.deux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tuiles.deux .tuile:last-child .valeur, .tuiles.deux .tuile:last-child .pct, table.partage-frais td.intermediaires { color: var(--serie-4); }
+table.partage-frais tr.total td { font-weight: 600; }

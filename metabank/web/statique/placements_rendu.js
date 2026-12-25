@@ -89,6 +89,43 @@ export function tracerProgression(figure, vue, survol = () => {}) {
   return notes.join(" ");
 }
 
+// Frais : combien, et pour qui (MODELE § 5.3) ; total, puis contrat par contrat. Vide sans relevé annuel.
+export function fraisHtml(etat, vue) {
+  const total = vue.annees_cumulees?.at(-1);
+  if (!total?.frais_cumule) return "";
+  const contrats = contratsDeVue(etat, vue);
+  const suivis = contrats.filter((c) => c.fiche.annees.length);
+  const inconnus = contrats.filter((c) => !c.fiche.annees.length);
+  const tuile = (etiquette, valeur, part, note) => `<div class="tuile"><div class="etiquette">${etiquette}</div><div class="valeur">${valeur}</div>
+    <div class="pct">${part}</div><div class="note">${note}</div></div>`;
+  const ligne = (nom, a, classe = "") => `<tr class="${classe}"><td>${echapper(nom)}</td><td class="n">${euros(a.frais_cumule)}</td>
+    <td class="n intermediaires">${euros(a.intermediaires_cumule)}</td><td class="n">${pct(a.part_intermediaires_cumule)}</td></tr>`;
+  return `<div class="tuiles deux">
+      ${tuile(`Frais payés depuis ${vue.annees_cumulees[0].annee}`, euros(total.frais_cumule), pct(total.frais_cumule_pct), "du versé ; contrat et fonds")}
+      ${tuile("dont intermédiaires, au moins", euros(total.intermediaires_cumule), pct(total.part_intermediaires_cumule), "des frais ; assureur et conseiller")}
+    </div>
+    <figure data-graphe="frais"></figure>
+    <table class="partage-frais"><thead><tr><th>Contrat</th><th class="n">Frais payés</th><th class="n">dont intermédiaires</th><th class="n">Part</th></tr></thead>
+      <tbody>${suivis.map((c) => ligne(c.nom, c.fiche.annees.at(-1))).join("")}${suivis.length > 1 ? ligne("Total", total, "total") : ""}</tbody></table>
+    <p class="note">Intermédiaires : frais sur versements et rétrocessions des fonds. C'est un minimum : le relevé ne dit ni ce que le
+      conseiller touche sur les frais du contrat, ni comment l'assureur et lui se partagent les rétrocessions. Frais des fonds et
+      rétrocessions estimés sur l'encours moyen.${inconnus.length ? ` Frais inconnus : ${inconnus.map((c) => echapper(c.nom)).join(", ")}.` : ""}</p>`;
+}
+
+export function tracerFrais(conteneur, vue) {
+  const figure = conteneur.querySelector('figure[data-graphe="frais"]');
+  if (!figure) return;
+  const annees = vue.annees_cumulees;
+  barresEmpilees(figure, {
+    titre: "Frais payés chaque année, et part des intermédiaires", abscisses: annees.map(libelleAnnee),
+    parts: [
+      { classe: "serie-4", nom: "Intermédiaires (au moins)", valeurs: annees.map((a) => a.intermediaires) },
+      { classe: "serie-2", nom: "Autres frais (contrat, gérants des fonds)", valeurs: annees.map((a) => a.frais_autres) },
+    ],
+    totaux: annees.map((a) => a.frais), sous: annees.map((a) => `dont ${euros(a.intermediaires)} (${pct(a.part_intermediaires)})`), formater: euros,
+  });
+}
+
 export const contratsDeVue = (etat, vue) => {
   const titulaire = vue.niveau === "personne" ? vue.nom : null;
   return etat.contrats.filter((c) => vue.niveau === "foyer" || (titulaire ? c.titulaire === titulaire : `c:${c.cle}` === vue.id));
@@ -124,7 +161,7 @@ export function anneesCumuleesHtml(annees, id) {
 
 // Les deux graphiques sous chaque tableau : l'année (barres, % des sommes placées dessous) et le cumul (courbes).
 export function tracerGraphesAnnees(conteneur) {
-  conteneur.querySelectorAll("figure[data-graphe]").forEach((figure) => {
+  conteneur.querySelectorAll("figure[data-id]").forEach((figure) => {
     const annees = anneesDesGraphes.get(figure.dataset.id) ?? [];
     if (!annees.length) return;
     const abscisses = annees.map(libelleAnnee);

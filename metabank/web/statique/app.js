@@ -11,7 +11,7 @@ import { afficherRegles, preparerRegles } from "./regles.js";
 import { afficherSynoptique, preparerSynoptique } from "./synoptique.js";
 import { courbes, echapper } from "./graphiques.js";
 import {
-  anneesCumuleesHtml, contratsDeVue, echeancesDeVue, echeancesHtml, ficheContratHtml, locatifDeVue, locatifHtml, tracerGraphesAnnees,
+  anneesCumuleesHtml, contratsDeVue, echeancesDeVue, echeancesHtml, ficheContratHtml, fraisHtml, locatifDeVue, locatifHtml, tracerFrais, tracerGraphesAnnees,
   tracerHistorique, tracerProgression,
 } from "./placements_rendu.js";
 import {
@@ -134,6 +134,7 @@ function afficherTableau() {
   afficherLocatif(vue);
   afficherEcheances(vue);
   afficherTuiles(vue);
+  afficherFrais(vue);
   afficherProgression(vue);
   afficherFichesContrats(vue);
   afficherReperes(vue);
@@ -204,6 +205,13 @@ function afficherProgression(vue) {
   const p = vue.progression ?? [];
   $("bloc-progression").classList.toggle("cache", !p.length || $("tuiles").classList.contains("cache"));
   $("note-progression").textContent = tracerProgression($("graphique-progression"), vue, (texte) => { $("infobulle-progression").textContent = texte; });
+}
+
+function afficherFrais(vue) {
+  const html = fraisHtml(etat, vue);
+  $("bloc-frais").classList.toggle("cache", !html);
+  $("frais-vue").innerHTML = html;
+  tracerFrais($("frais-vue"), vue);
 }
 
 function afficherAnneesVue(vue) {
