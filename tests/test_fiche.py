@@ -235,3 +235,11 @@ def test_un_releve_depose_par_la_page_a_sa_fiche_et_ses_chiffres(tmp_path, monke
     suivant = pdf("suravenir_av_2025.txt").replace(b"21 100,00", b"21 200,00") + b"\n"
     depot.deposer_releve(tmp_path, "", "rectifie.pdf", suivant)
     assert len(list(tmp_path.glob("Alice/*/2025/*.pdf"))) == 2
+
+
+def test_les_frais_se_partagent_entre_intermediaires_et_autres(donnees):
+    vue = next(v for v in etat(donnees)["vues"] if v["niveau"] == "foyer")
+    assert any(a["intermediaires"] for a in vue["annees_cumulees"])
+    for a in vue["annees_cumulees"]:
+        assert a["frais_autres"] + a["intermediaires"] == pytest.approx(a["frais"], abs=0.011)
+        assert a["part_intermediaires"] == pytest.approx(a["intermediaires"] / a["frais"], abs=1e-3)
